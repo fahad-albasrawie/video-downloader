@@ -251,6 +251,8 @@ def _resolve_instagram_share_url(url: str, proxy_url: str = "") -> str:
     if "instagram.com/share/" not in url.lower():
         return url
     try:
+        from urllib.parse import parse_qs, unquote, urlparse
+
         client_kwargs: dict[str, Any] = {
             "follow_redirects": True,
             "timeout": 10.0,
@@ -261,6 +263,14 @@ def _resolve_instagram_share_url(url: str, proxy_url: str = "") -> str:
         with httpx.Client(**client_kwargs) as client:
             resp = client.get(url)
             resolved = str(resp.url)
+            if "/accounts/login" in resolved:
+                qs = parse_qs(urlparse(resolved).query)
+                next_urls = qs.get("next") or []
+                if next_urls:
+                    candidate = unquote(next_urls[0])
+                    if "instagram.com/" in candidate and "/share/" not in candidate:
+                        return candidate
+                return url
             if "instagram.com/" in resolved and "/share/" not in resolved:
                 return resolved
     except Exception:
