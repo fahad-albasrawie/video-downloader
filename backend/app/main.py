@@ -2,8 +2,9 @@ import asyncio
 from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
+import uuid
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -60,6 +61,29 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def session_cookie_middleware(request: Request, call_next):
+    """Ensure every browser visitor has a private HttpOnly session ID in server_mode."""
+    sid = request.cookies.get("vd_session")
+    created = False
+    if not sid or len(sid) < 16:
+        sid = uuid.uuid4().hex
+        created = True
+    request.state.session_id = sid
+    response = await call_next(request)
+    if created:
+        response.set_cookie(
+            key="vd_session",
+            value=sid,
+            httponly=True,
+            samesite="lax",
+            secure=(request.url.scheme == "https"),
+            max_age=60 * 60 * 24 * 30,
+        )
+    return response
+
 
 app.include_router(downloads_router)
 

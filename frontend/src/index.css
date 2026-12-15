@@ -2880,3 +2880,108 @@ body,
     bottom: calc(64px + env(safe-area-inset-bottom, 0px));
   }
 }
+
+.mac-date-popover {
+  padding: 12px !important;
+}
+
+.mac-date-quick-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.mac-cal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.mac-cal-month {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--apple-text);
+}
+
+.mac-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+  text-align: center;
+}
+
+.mac-cal-weekday {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--apple-muted);
+  padding: 3px 0;
+}
+
+.mac-cal-day {
+  height: 28px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--apple-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color 0.14s ease, transform 0.12s ease;
+}
+
+.mac-cal-day:hover {
+  background: var(--apple-pill-bg);
+}
+
+.mac-cal-day.today {
+  box-shadow: inset 0 0 0 1px var(--apple-accent);
+  color: var(--apple-accent);
+  font-weight: 600;
+}
+
+.mac-cal-day.selected {
+  background: var(--apple-accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.mac-date-time-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--apple-border);
+}
+
+.mac-date-time-inputs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--apple-text);
+}
+
+.mac-time-select {
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--apple-input-border);
+  background: var(--apple-input-bg);
+  color: var(--apple-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.mac-date-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--apple-border);
+}

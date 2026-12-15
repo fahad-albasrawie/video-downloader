@@ -193,3 +193,4 @@ class DownloadJob(BaseModel):
     filename: str | None = None
     error: str | None = None
     scheduled_for: float | None = None
+    owner_id: str | None = Field(default=None, exclude=True)

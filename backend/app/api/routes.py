@@ -44,6 +44,13 @@ _rate_hits: dict[str, list[float]] = defaultdict(list)
 SERVER_RATE_LIMIT_PER_MIN = 25
 
 
+def _owner_id(request: Request) -> str | None:
+    """In server_mode, scope download jobs strictly to the caller's HttpOnly session cookie."""
+    if not settings.server_mode:
+        return None
+    return getattr(request.state, "session_id", None) or request.cookies.get("vd_session") or "anon"
+
+
 def _check_rate_limit(request: Request) -> None:
     """Enforce per-IP sliding-window rate limiting when running in public server_mode."""
     if not settings.server_mode:
@@ -87,7 +94,7 @@ def start_download(req: DownloadRequest, request: Request) -> DownloadJob:
     """Queue a new single-video or image download job (rejects duplicates unless force=true)."""
     _check_rate_limit(request)
     try:
-        return job_manager.create_job(req)
+        return job_manager.create_job(req, owner_id=_owner_id(request))
     except DuplicateDownloadError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -96,6 +103,7 @@ def start_download(req: DownloadRequest, request: Request) -> DownloadJob:
 def start_batch_download(req: BatchDownloadRequest, request: Request) -> dict[str, object]:
     """Queue multiple selected items (e.g. from a playlist), skipping duplicates."""
     _check_rate_limit(request)
+    owner = _owner_id(request)
     queued: list[DownloadJob] = []
     skipped = 0
     for item_url in req.urls:
@@ -109,36 +117,37 @@ def start_batch_download(req: BatchDownloadRequest, request: Request) -> dict[st
             embed_metadata=req.embed_metadata,
         )
         try:
-            queued.append(job_manager.create_job(single))
+            queued.append(job_manager.create_job(single, owner_id=owner))
         except DuplicateDownloadError:
             skipped += 1
     return {"queued": queued, "skipped_duplicates": skipped}
 
 
 @router.get("/downloads", response_model=list[DownloadJob])
-def list_downloads() -> list[DownloadJob]:
+def list_downloads(request: Request) -> list[DownloadJob]:
     """List all download jobs (newest first)."""
-    return job_manager.list_jobs()
+    return job_manager.list_jobs(owner_id=_owner_id(request))
 
 
 @router.get("/downloads/{job_id}", response_model=DownloadJob)
-def get_download(job_id: str) -> DownloadJob:
+def get_download(job_id: str, request: Request) -> DownloadJob:
     """Get current status of a specific download job."""
-    job = job_manager.get_job(job_id)
+    job = job_manager.get_job(job_id, owner_id=_owner_id(request))
     if not job:
         raise HTTPException(status_code=404, detail="Download job not found")
     return job
 
 
 @router.get("/downloads/{job_id}/events")
-async def stream_download_events(job_id: str):
+async def stream_download_events(job_id: str, request: Request):
     """Stream real-time download job progress via Server-Sent Events (SSE)."""
-    if not job_manager.get_job(job_id):
+    owner = _owner_id(request)
+    if not job_manager.get_job(job_id, owner_id=owner):
         raise HTTPException(status_code=404, detail="Download job not found")
 
     async def event_generator():
         while True:
-            job = job_manager.get_job(job_id)
+            job = job_manager.get_job(job_id, owner_id=owner)
             if not job:
                 break
             payload = json.dumps(job.model_dump())
@@ -162,27 +171,27 @@ async def stream_download_events(job_id: str):
 
 
 @router.post("/downloads/{job_id}/cancel", response_model=DownloadJob)
-def cancel_download(job_id: str) -> DownloadJob:
+def cancel_download(job_id: str, request: Request) -> DownloadJob:
     """Cancel an active or queued download job."""
-    job = job_manager.cancel_job(job_id)
+    job = job_manager.cancel_job(job_id, owner_id=_owner_id(request))
     if not job:
         raise HTTPException(status_code=404, detail="Download job not found")
     return job
 
 
 @router.post("/downloads/{job_id}/retry", response_model=DownloadJob, status_code=202)
-def retry_download(job_id: str) -> DownloadJob:
+def retry_download(job_id: str, request: Request) -> DownloadJob:
     """Re-queue a failed or cancelled download job."""
-    job = job_manager.retry_job(job_id)
+    job = job_manager.retry_job(job_id, owner_id=_owner_id(request))
     if not job:
         raise HTTPException(status_code=404, detail="Download job not found")
     return job
 
 
 @router.get("/downloads/{job_id}/file")
-def download_file(job_id: str, inline: bool = False):
+def download_file(job_id: str, request: Request, inline: bool = False):
     """Serve the downloaded file as an attachment or inline for Quick Look preview."""
-    job = job_manager.get_job(job_id)
+    job = job_manager.get_job(job_id, owner_id=_owner_id(request))
     if not job:
         raise HTTPException(status_code=404, detail="Download job not found")
     if not job.filename or not Path(job.filename).is_file():
@@ -225,35 +234,35 @@ def reveal_file(job_id: str) -> dict[str, str]:
 
 
 @router.post("/downloads/{job_id}/prioritize", response_model=DownloadJob)
-def prioritize_download(job_id: str) -> DownloadJob:
+def prioritize_download(job_id: str, request: Request) -> DownloadJob:
     """Move a queued download to the front of the queue."""
-    job = job_manager.prioritize_job(job_id)
+    job = job_manager.prioritize_job(job_id, owner_id=_owner_id(request))
     if not job:
         raise HTTPException(status_code=404, detail="Download job not found")
     return job
 
 
 @router.delete("/downloads/completed")
-def clear_completed_downloads() -> dict[str, int]:
+def clear_completed_downloads(request: Request) -> dict[str, int]:
     """Remove all completed, failed, and cancelled jobs from the list."""
-    removed = job_manager.clear_finished()
+    removed = job_manager.clear_finished(owner_id=_owner_id(request))
     return {"removed": removed}
 
 
 @router.post("/downloads/bulk-delete")
-def bulk_delete_downloads(payload: dict[str, object]) -> dict[str, int]:
+def bulk_delete_downloads(payload: dict[str, object], request: Request) -> dict[str, int]:
     """Remove multiple download job entries in one request."""
     raw_ids = payload.get("ids") or []
     ids = [str(i) for i in raw_ids] if isinstance(raw_ids, list) else []
     delete_files = bool(payload.get("delete_files", False))
-    removed = job_manager.delete_jobs(ids, delete_files=delete_files)
+    removed = job_manager.delete_jobs(ids, delete_files=delete_files, owner_id=_owner_id(request))
     return {"removed": removed}
 
 
 @router.delete("/downloads/{job_id}")
-def delete_download(job_id: str, delete_file: bool = False) -> dict[str, str]:
+def delete_download(job_id: str, request: Request, delete_file: bool = False) -> dict[str, str]:
     """Remove a download job entry from the list (and optionally delete file on disk)."""
-    if not job_manager.delete_job(job_id, delete_file=delete_file):
+    if not job_manager.delete_job(job_id, delete_file=delete_file, owner_id=_owner_id(request)):
         raise HTTPException(status_code=404, detail="Download job not found")
     return {"status": "deleted"}
 
@@ -342,7 +351,7 @@ def delete_cookies_file() -> dict[str, bool]:
 
 
 @router.get("/system/export")
-def export_backup() -> Response:
+def export_backup(request: Request) -> Response:
     """Export presets, subscriptions, settings, and download history as JSON."""
     payload = {
         "exported_at": __import__("time").time(),
@@ -352,7 +361,7 @@ def export_backup() -> Response:
         },
         "presets": [p.model_dump() for p in job_manager.list_presets()],
         "subscriptions": [s.model_dump() for s in job_manager.list_subscriptions()],
-        "downloads": [j.model_dump() for j in job_manager.list_jobs()],
+        "downloads": [j.model_dump() for j in job_manager.list_jobs(owner_id=_owner_id(request))],
     }
     return Response(
         content=json.dumps(payload, indent=2),
@@ -501,10 +510,10 @@ def update_ytdlp_engine() -> dict[str, str]:
 
 
 @router.post("/downloads/{job_id}/convert", response_model=DownloadJob, status_code=202)
-def convert_download_media(job_id: str, req: ConvertRequest) -> DownloadJob:
+def convert_download_media(job_id: str, req: ConvertRequest, request: Request) -> DownloadJob:
     """Convert or compress an already-downloaded media file using local FFmpeg."""
     try:
-        return job_manager.convert_job(job_id, req.mode)
+        return job_manager.convert_job(job_id, req.mode, owner_id=_owner_id(request))
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:

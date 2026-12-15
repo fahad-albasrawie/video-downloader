@@ -47,10 +47,17 @@ class Database:
                     progress REAL NOT NULL DEFAULT 0.0,
                     filename TEXT,
                     error TEXT,
+                    owner_id TEXT,
                     created_at REAL NOT NULL
                 )
                 """
             )
+            cols = {
+                row["name"]
+                for row in conn.execute("PRAGMA table_info(jobs)").fetchall()
+            }
+            if "owner_id" not in cols:
+                conn.execute("ALTER TABLE jobs ADD COLUMN owner_id TEXT")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS settings (
@@ -128,15 +135,16 @@ class Database:
                     id, url, title, platform, preset, format_id,
                     audio_format, audio_bitrate, subtitle_lang,
                     embed_subtitles, embed_metadata, status, progress,
-                    filename, error, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    filename, error, owner_id, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(id) DO UPDATE SET
                     title = excluded.title,
                     platform = excluded.platform,
                     status = excluded.status,
                     progress = excluded.progress,
                     filename = excluded.filename,
-                    error = excluded.error
+                    error = excluded.error,
+                    owner_id = COALESCE(jobs.owner_id, excluded.owner_id)
                 """,
                 (
                     job.id,
@@ -154,6 +162,7 @@ class Database:
                     job.progress,
                     job.filename,
                     job.error,
+                    job.owner_id,
                     ts,
                 ),
             )
@@ -180,6 +189,7 @@ class Database:
                     progress=float(r["progress"]),
                     filename=r["filename"],
                     error=r["error"],
+                    owner_id=r["owner_id"] if "owner_id" in r.keys() else None,
                 )
             )
         return jobs

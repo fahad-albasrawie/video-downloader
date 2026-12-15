@@ -1,5 +1,6 @@
 import React, { FormEvent, useEffect, useRef, useState } from "react";
 import AppleConfirmDialog from "./components/AppleConfirmDialog";
+import AppleDateTimePicker from "./components/AppleDateTimePicker";
 import AppleFormatPicker from "./components/AppleFormatPicker";
 import AppleJobInfoDialog from "./components/AppleJobInfoDialog";
 import AppleMiniPlayer from "./components/AppleMiniPlayer";
@@ -2634,24 +2635,12 @@ export default function App() {
 
                             <div className="mac-setting-row">
                               <span className="mac-setting-label">{t.schedule}</span>
-                              <div className="mac-trim-group">
-                                <input
-                                  type="datetime-local"
-                                  className="apple-input"
-                                  style={{ height: 28, fontSize: 12, maxWidth: 210 }}
+                              <div className="mac-trim-group" style={{ flex: 1 }}>
+                                <AppleDateTimePicker
                                   value={scheduledTime}
-                                  onChange={(e) => setScheduledTime(e.target.value)}
-                                  aria-label="Schedule download start time"
+                                  onChange={setScheduledTime}
+                                  placeholder={lang === "ar" ? "البدء فوراً" : "Start Immediately"}
                                 />
-                                {scheduledTime && (
-                                  <button
-                                    type="button"
-                                    className="mac-link-btn"
-                                    onClick={() => setScheduledTime("")}
-                                  >
-                                    Now
-                                  </button>
-                                )}
                               </div>
                             </div>
                           </div>

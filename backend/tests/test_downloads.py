@@ -951,3 +951,51 @@ def test_prioritize_queued_job():
 
     client.post(f"/api/v1/downloads/{job_id}/cancel")
     client.delete(f"/api/v1/downloads/{job_id}")
+
+
+def test_server_mode_isolates_downloads_per_session():
+    from app.core.config import settings
+    from app.main import app
+
+    prev_mode = settings.server_mode
+    try:
+        settings.server_mode = True
+        with (
+            patch(
+                "app.services.job_manager.download_video",
+                return_value={"title": "Private Video", "platform": "YouTube", "filename": None},
+            ),
+            TestClient(app) as client_a,
+            TestClient(app) as client_b,
+        ):
+            res_a = client_a.post(
+                "/api/v1/downloads",
+                json={"url": "https://www.youtube.com/watch?v=priv_sess_1", "preset": "best"},
+            )
+            assert res_a.status_code == 202
+            job_a_id = res_a.json()["id"]
+            assert "owner_id" not in res_a.json()
+
+            # Client A sees its own job
+            list_a = client_a.get("/api/v1/downloads").json()
+            assert any(j["id"] == job_a_id for j in list_a)
+
+            # Client B sees an empty/isolated list and cannot access or delete Client A's job
+            list_b = client_b.get("/api/v1/downloads").json()
+            assert all(j["id"] != job_a_id for j in list_b)
+            assert client_b.get(f"/api/v1/downloads/{job_a_id}").status_code == 404
+            assert client_b.delete(f"/api/v1/downloads/{job_a_id}").status_code == 404
+
+            # Client B can download the same URL independently without hitting A's duplicate check
+            res_b = client_b.post(
+                "/api/v1/downloads",
+                json={"url": "https://www.youtube.com/watch?v=priv_sess_1", "preset": "best"},
+            )
+            assert res_b.status_code == 202
+            job_b_id = res_b.json()["id"]
+            assert job_b_id != job_a_id
+
+            client_a.delete(f"/api/v1/downloads/{job_a_id}")
+            client_b.delete(f"/api/v1/downloads/{job_b_id}")
+    finally:
+        settings.server_mode = prev_mode

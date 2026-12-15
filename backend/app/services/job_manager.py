@@ -280,10 +280,14 @@ class JobManager:
                 continue
         return removed
 
-    def find_duplicate(self, req: DownloadRequest) -> DownloadJob | None:
+    def find_duplicate(
+        self, req: DownloadRequest, owner_id: str | None = None
+    ) -> DownloadJob | None:
         target_url = _normalize_url(str(req.url))
         with self._lock:
             for job in self._jobs.values():
+                if owner_id is not None and job.owner_id != owner_id:
+                    continue
                 if _normalize_url(job.url) != target_url:
                     continue
                 if job.preset != req.preset or job.format_id != req.format_id:
@@ -303,9 +307,11 @@ class JobManager:
                         return job.model_copy()
         return None
 
-    def create_job(self, req: DownloadRequest) -> DownloadJob:
+    def create_job(
+        self, req: DownloadRequest, owner_id: str | None = None
+    ) -> DownloadJob:
         if not req.force:
-            duplicate = self.find_duplicate(req)
+            duplicate = self.find_duplicate(req, owner_id=owner_id)
             if duplicate:
                 state = "already downloading" if duplicate.status != DownloadStatus.COMPLETED else "already downloaded"
                 raise DuplicateDownloadError(
@@ -335,6 +341,7 @@ class JobManager:
             status=DownloadStatus.QUEUED,
             eta=sched_label,
             scheduled_for=req.scheduled_for if is_scheduled else None,
+            owner_id=owner_id,
         )
         with self._lock:
             self._jobs[job_id] = job
@@ -360,8 +367,10 @@ class JobManager:
             job.eta = None
         self._executor.submit(self._run_job, job_id)
 
-    def convert_job(self, job_id: str, mode: str) -> DownloadJob:
-        source_job = self.get_job(job_id)
+    def convert_job(
+        self, job_id: str, mode: str, owner_id: str | None = None
+    ) -> DownloadJob:
+        source_job = self.get_job(job_id, owner_id=owner_id)
         if not source_job or source_job.status != DownloadStatus.COMPLETED or not source_job.filename:
             raise ValueError("Only completed downloads with a local file can be converted.")
         src_path = Path(source_job.filename).resolve()
@@ -380,6 +389,7 @@ class JobManager:
             audio_format=AudioFormat.MP3,
             status=DownloadStatus.PROCESSING,
             progress=10.0,
+            owner_id=owner_id if owner_id is not None else source_job.owner_id,
         )
         with self._lock:
             self._jobs[new_id] = new_job
@@ -413,28 +423,35 @@ class JobManager:
                     error=str(exc),
                 )
 
-    def get_job(self, job_id: str) -> DownloadJob | None:
+    def get_job(self, job_id: str, owner_id: str | None = None) -> DownloadJob | None:
         with self._lock:
-            timer = self._scheduled_timers.pop(job_id, None)
-            if timer:
-                timer.cancel()
             job = self._jobs.get(job_id)
-            return job.model_copy() if job else None
+            if not job:
+                return None
+            if owner_id is not None and job.owner_id != owner_id:
+                return None
+            return job.model_copy()
 
-    def list_jobs(self) -> list[DownloadJob]:
+    def list_jobs(self, owner_id: str | None = None) -> list[DownloadJob]:
         with self._lock:
-            return [job.model_copy() for job in reversed(list(self._jobs.values()))]
+            return [
+                job.model_copy()
+                for job in reversed(list(self._jobs.values()))
+                if owner_id is None or job.owner_id == owner_id
+            ]
 
-    def cancel_job(self, job_id: str) -> DownloadJob | None:
+    def cancel_job(
+        self, job_id: str, owner_id: str | None = None
+    ) -> DownloadJob | None:
         snapshot: DownloadJob | None = None
         with self._lock:
+            job = self._jobs.get(job_id)
+            if not job or (owner_id is not None and job.owner_id != owner_id):
+                return None
             timer = self._scheduled_timers.pop(job_id, None)
             if timer:
                 timer.cancel()
             self._priority_ids.discard(job_id)
-            job = self._jobs.get(job_id)
-            if not job:
-                return None
             if job.status in (DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING, DownloadStatus.PROCESSING):
                 self._cancelled_ids.add(job_id)
                 job.status = DownloadStatus.CANCELLED
@@ -445,13 +462,15 @@ class JobManager:
             self._db.upsert_job(snapshot)
         return snapshot
 
-    def prioritize_job(self, job_id: str) -> DownloadJob | None:
+    def prioritize_job(
+        self, job_id: str, owner_id: str | None = None
+    ) -> DownloadJob | None:
         """Move a queued job to the front of the queue so it runs next."""
         snapshot: DownloadJob | None = None
         should_submit = False
         with self._lock:
             job = self._jobs.get(job_id)
-            if not job:
+            if not job or (owner_id is not None and job.owner_id != owner_id):
                 return None
             if job.status != DownloadStatus.QUEUED:
                 return job.model_copy()
@@ -470,14 +489,16 @@ class JobManager:
             self._executor.submit(self._run_job, job_id)
         return snapshot
 
-    def retry_job(self, job_id: str) -> DownloadJob | None:
+    def retry_job(
+        self, job_id: str, owner_id: str | None = None
+    ) -> DownloadJob | None:
         with self._lock:
+            job = self._jobs.get(job_id)
+            if not job or (owner_id is not None and job.owner_id != owner_id):
+                return None
             timer = self._scheduled_timers.pop(job_id, None)
             if timer:
                 timer.cancel()
-            job = self._jobs.get(job_id)
-            if not job:
-                return None
             if job.status in (DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING, DownloadStatus.PROCESSING):
                 return job.model_copy()
             self._cancelled_ids.discard(job_id)
@@ -506,9 +527,14 @@ class JobManager:
         except Exception:
             logger.warning("Could not delete file on disk: %s", filename)
 
-    def delete_job(self, job_id: str, delete_file: bool = False) -> bool:
+    def delete_job(
+        self, job_id: str, delete_file: bool = False, owner_id: str | None = None
+    ) -> bool:
         filename: str | None = None
         with self._lock:
+            existing = self._jobs.get(job_id)
+            if not existing or (owner_id is not None and existing.owner_id != owner_id):
+                return False
             timer = self._scheduled_timers.pop(job_id, None)
             if timer:
                 timer.cancel()
@@ -523,36 +549,48 @@ class JobManager:
             self._safe_unlink_file(filename)
         return removed
 
-    def delete_jobs(self, job_ids: list[str], delete_files: bool = False) -> int:
+    def delete_jobs(
+        self, job_ids: list[str], delete_files: bool = False, owner_id: str | None = None
+    ) -> int:
         removed = 0
+        deleted_ids: list[str] = []
         filenames: list[str | None] = []
         with self._lock:
             for job_id in job_ids:
+                existing = self._jobs.get(job_id)
+                if not existing or (owner_id is not None and existing.owner_id != owner_id):
+                    continue
                 self._cancelled_ids.discard(job_id)
                 job = self._jobs.pop(job_id, None)
                 if job is not None:
                     removed += 1
+                    deleted_ids.append(job_id)
                     filenames.append(job.filename)
         if self._db:
-            for job_id in job_ids:
+            for job_id in deleted_ids:
                 self._db.delete_job(job_id)
         if delete_files:
             for fname in filenames:
                 self._safe_unlink_file(fname)
         return removed
 
-    def clear_finished(self) -> int:
+    def clear_finished(self, owner_id: str | None = None) -> int:
         with self._lock:
             to_remove = [
                 jid
                 for jid, job in self._jobs.items()
-                if job.status in (DownloadStatus.COMPLETED, DownloadStatus.FAILED, DownloadStatus.CANCELLED)
+                if (owner_id is None or job.owner_id == owner_id)
+                and job.status in (DownloadStatus.COMPLETED, DownloadStatus.FAILED, DownloadStatus.CANCELLED)
             ]
             for jid in to_remove:
                 self._jobs.pop(jid, None)
                 self._cancelled_ids.discard(jid)
         if to_remove and self._db:
-            self._db.delete_finished_jobs()
+            if owner_id is None:
+                self._db.delete_finished_jobs()
+            else:
+                for jid in to_remove:
+                    self._db.delete_job(jid)
         return len(to_remove)
 
     def _update_job(self, job_id: str, persist: bool = False, **fields: Any) -> None:
