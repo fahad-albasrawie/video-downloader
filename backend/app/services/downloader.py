@@ -246,6 +246,28 @@ def _extract_html5_video_fallback(url: str, proxy_url: str = "") -> VideoMetadat
     )
 
 
+def _resolve_instagram_share_url(url: str, proxy_url: str = "") -> str:
+    """Follow redirects on instagram.com/share/... links so yt-dlp's Instagram extractor handles them."""
+    if "instagram.com/share/" not in url.lower():
+        return url
+    try:
+        client_kwargs: dict[str, Any] = {
+            "follow_redirects": True,
+            "timeout": 10.0,
+            "headers": DEFAULT_HEADERS,
+        }
+        if proxy_url and proxy_url.strip():
+            client_kwargs["proxy"] = proxy_url.strip()
+        with httpx.Client(**client_kwargs) as client:
+            resp = client.get(url)
+            resolved = str(resp.url)
+            if "instagram.com/" in resolved and "/share/" not in resolved:
+                return resolved
+    except Exception:
+        pass
+    return url
+
+
 def inspect_url(
     url: str,
     include_playlist: bool = False,
@@ -254,6 +276,7 @@ def inspect_url(
     cookies_file: Path | None = None,
 ) -> VideoMetadata:
     """Extract metadata and available formats for a video, image, or playlist URL."""
+    url = _resolve_instagram_share_url(url, proxy_url=proxy_url)
     if _is_direct_image_url(url):
         img_info = inspect_image_url(url)
         return VideoMetadata(
@@ -293,8 +316,13 @@ def inspect_url(
             except Exception as nc_exc:
                 ydl_exc = nc_exc
                 err_lower = str(nc_exc).lower()
-        # Retry with Chrome TLS impersonation if connection was reset or blocked
-        if ydl_exc is not None and (_is_connection_reset_error(err_lower) or "403" in err_lower or "cloudflare" in err_lower):
+        # Retry with Chrome TLS impersonation if connection was reset, blocked, or rate-limited
+        if ydl_exc is not None and (
+            _is_connection_reset_error(err_lower)
+            or "403" in err_lower
+            or "429" in err_lower
+            or "cloudflare" in err_lower
+        ):
             try:
                 imp_opts = {
                     **_base_ydl_opts(
@@ -550,6 +578,7 @@ def download_video(
 ) -> dict[str, Any]:
     """Download a video or extract audio with optional trimming, SponsorBlock, subtitles, and metadata."""
     download_dir.mkdir(parents=True, exist_ok=True)
+    url = _resolve_instagram_share_url(url, proxy_url=proxy_url)
     format_selector = build_format_selector(preset, format_id)
 
     postprocessors: list[dict[str, Any]] = []
@@ -652,7 +681,12 @@ def download_video(
                 ]
             with yt_dlp.YoutubeDL(fallback_opts) as ydl:
                 info = ydl.extract_info(url, download=True)
-        elif _is_connection_reset_error(err_lower) or "403" in err_lower or "cloudflare" in err_lower:
+        elif (
+            _is_connection_reset_error(err_lower)
+            or "403" in err_lower
+            or "429" in err_lower
+            or "cloudflare" in err_lower
+        ):
             imp_opts = {
                 **ydl_opts,
                 **_base_ydl_opts(
