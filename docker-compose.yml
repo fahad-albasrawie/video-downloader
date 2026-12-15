@@ -1,0 +1,15 @@
+services:
+  video-downloader:
+    build: .
+    container_name: albasrawie-video-downloader
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      - VD_SERVER_MODE=true
+      - VD_LOG_LEVEL=INFO
+    volumes:
+      - vd_data:/data
+
+volumes:
+  vd_data:
