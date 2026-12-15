@@ -324,39 +324,61 @@ export default function AppleDateTimePicker({
                   Time
                 </span>
                 <div className="mac-date-time-inputs">
-                  <select
-                    className="mac-time-select"
-                    value={selHour}
-                    aria-label="Hour"
-                    onChange={(e) => {
-                      const h = Number(e.target.value);
-                      setSelHour(h);
-                      commitDate(activeYear, activeMonth, activeDay, h, selMinute);
-                    }}
-                  >
-                    {Array.from({ length: 24 }, (_, h) => (
-                      <option key={h} value={h}>
-                        {pad2(h)}
-                      </option>
-                    ))}
-                  </select>
-                  <span>:</span>
-                  <select
-                    className="mac-time-select"
-                    value={selMinute}
-                    aria-label="Minute"
-                    onChange={(e) => {
-                      const m = Number(e.target.value);
-                      setSelMinute(m);
-                      commitDate(activeYear, activeMonth, activeDay, selHour, m);
-                    }}
-                  >
-                    {Array.from({ length: 12 }, (_, i) => i * 5).map((m) => (
-                      <option key={m} value={m}>
-                        {pad2(m)}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="mac-time-stepper" role="group" aria-label="Hour">
+                    <button
+                      type="button"
+                      className="mac-step-btn"
+                      aria-label="Decrease hour"
+                      onClick={() => {
+                        const h = (selHour + 23) % 24;
+                        setSelHour(h);
+                        commitDate(activeYear, activeMonth, activeDay, h, selMinute);
+                      }}
+                    >
+                      −
+                    </button>
+                    <span className="mac-step-val">{pad2(selHour)}</span>
+                    <button
+                      type="button"
+                      className="mac-step-btn"
+                      aria-label="Increase hour"
+                      onClick={() => {
+                        const h = (selHour + 1) % 24;
+                        setSelHour(h);
+                        commitDate(activeYear, activeMonth, activeDay, h, selMinute);
+                      }}
+                    >
+                      +
+                    </button>
+                  </div>
+                  <span style={{ fontWeight: 600 }}>:</span>
+                  <div className="mac-time-stepper" role="group" aria-label="Minute">
+                    <button
+                      type="button"
+                      className="mac-step-btn"
+                      aria-label="Decrease minute"
+                      onClick={() => {
+                        const m = (selMinute + 55) % 60;
+                        setSelMinute(m);
+                        commitDate(activeYear, activeMonth, activeDay, selHour, m);
+                      }}
+                    >
+                      −
+                    </button>
+                    <span className="mac-step-val">{pad2(selMinute)}</span>
+                    <button
+                      type="button"
+                      className="mac-step-btn"
+                      aria-label="Increase minute"
+                      onClick={() => {
+                        const m = (selMinute + 5) % 60;
+                        setSelMinute(m);
+                        commitDate(activeYear, activeMonth, activeDay, selHour, m);
+                      }}
+                    >
+                      +
+                    </button>
+                  </div>
                 </div>
               </div>
 

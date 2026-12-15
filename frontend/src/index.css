@@ -1142,6 +1142,13 @@ body,
 }
 
 @media (max-width: 767px) {
+  .status-row {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .status-left {
+    flex: 1 1 200px;
+  }
   .status-row-wrap {
     flex-direction: column;
     align-items: stretch;
@@ -1157,7 +1164,9 @@ body,
   .mac-folder-controls .apple-input {
     width: 100%;
     min-width: 0;
-    height: 36px !important;
+    height: 38px !important;
+    padding: 0 14px !important;
+    box-sizing: border-box;
   }
   .mac-folder-controls .apple-btn {
     width: 100%;
@@ -2964,17 +2973,42 @@ body,
   color: var(--apple-text);
 }
 
-.mac-time-select {
-  height: 26px;
-  padding: 0 6px;
-  border-radius: 6px;
+.mac-time-stepper {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  border-radius: 7px;
   border: 1px solid var(--apple-input-border);
   background: var(--apple-input-bg);
-  color: var(--apple-text);
-  font-family: inherit;
-  font-size: 12px;
+  overflow: hidden;
+}
+
+.mac-step-btn {
+  width: 24px;
+  height: 100%;
+  border: none;
+  background: transparent;
+  color: var(--apple-accent);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.14s ease;
+}
+
+.mac-step-btn:hover {
+  background: var(--apple-pill-bg);
+}
+
+.mac-step-val {
+  min-width: 26px;
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
-  outline: none;
+  color: var(--apple-text);
 }
 
 .mac-date-footer {
@@ -2984,4 +3018,24 @@ body,
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--apple-border);
+}
+
+@media (max-width: 767px) {
+  .mac-date-popover {
+    padding: 10px 14px calc(18px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .mac-date-quick-row .mac-preset-pill {
+    flex: 1;
+    justify-content: center;
+    padding: 5px 8px;
+  }
+  .mac-cal-day {
+    height: 36px;
+    font-size: 14px;
+  }
+  .mac-time-select {
+    height: 34px;
+    font-size: 14px;
+    padding: 0 10px;
+  }
 }
